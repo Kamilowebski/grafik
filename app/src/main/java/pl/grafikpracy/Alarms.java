@@ -12,6 +12,7 @@ import java.util.Map;
 
 final class Alarms {
     static final String RING = "pl.grafikpracy.RING";
+    static final String RING_AGAIN = "pl.grafikpracy.RING_AGAIN";
 
     private Alarms() {}
 
@@ -33,12 +34,26 @@ final class Alarms {
     }
 
     static boolean schedule(Context context, Shift shift) {
-        long trigger = shift.alarmAt();
+        return scheduleAt(context, shift, shift.alarmAt(), false);
+    }
+
+    static boolean snooze(Context context, String id) {
+        long trigger = System.currentTimeMillis() + 10 * 60_000L;
+        for (Shift shift : Store.shifts(context)) {
+            if (shift.id.equals(id) && !shift.deleted && !Store.isAbsent(context, shift.date)) {
+                return trigger < shift.startsAt().toInstant().toEpochMilli()
+                        && scheduleAt(context, shift, trigger, true);
+            }
+        }
+        return false;
+    }
+
+    private static boolean scheduleAt(Context context, Shift shift, long trigger, boolean snooze) {
         if (shift.lead < 0 || trigger <= System.currentTimeMillis() || !allowed(context)) {
             return false;
         }
-        PendingIntent ring = PendingIntent.getBroadcast(context, 0, ringIntent(context, shift.id)
-                .putExtra("trigger", trigger), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent ring = PendingIntent.getBroadcast(context, 0, ringIntent(context, shift.id, snooze)
+                .putExtra("original", shift.alarmAt()).putExtra("trigger", trigger), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent show = PendingIntent.getActivity(context, 0, new Intent(context, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE);
         try {
@@ -51,7 +66,12 @@ final class Alarms {
     }
 
     static void cancel(Context context, String id) {
-        PendingIntent ring = PendingIntent.getBroadcast(context, 0, ringIntent(context, id),
+        cancel(context, id, false);
+        cancel(context, id, true);
+    }
+
+    private static void cancel(Context context, String id, boolean snooze) {
+        PendingIntent ring = PendingIntent.getBroadcast(context, 0, ringIntent(context, id, snooze),
                 PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
         if (ring != null) {
             context.getSystemService(AlarmManager.class).cancel(ring);
@@ -59,8 +79,8 @@ final class Alarms {
         }
     }
 
-    private static Intent ringIntent(Context context, String id) {
-        return new Intent(context, AlarmReceiver.class).setAction(RING)
+    private static Intent ringIntent(Context context, String id, boolean snooze) {
+        return new Intent(context, AlarmReceiver.class).setAction(snooze ? RING_AGAIN : RING)
                 .setData(Uri.parse("grafikpracy://alarm/" + id)).putExtra("shift", id);
     }
 }

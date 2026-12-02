@@ -46,6 +46,11 @@ final class ScheduleOverview {
         this.date = date;
     }
 
+    void showMonth() {
+        period = Period.MONTH;
+        show();
+    }
+
     void show() {
         LinearLayout page = ui.column();
         page.setPadding(ui.dp(24), ui.dp(12), ui.dp(24), ui.dp(16));
@@ -134,15 +139,22 @@ final class ScheduleOverview {
         body.removeAllViews();
         ui.space(body, 14);
         LinearLayout metrics = ui.column();
-        metrics.setBackground(ui.weekBackground());
-        metrics.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(14));
-        metrics.addView(ui.text("Godziny pracy w grafiku", 14, Ui.LAVENDER, true));
-        metrics.addView(ui.heading(ShiftHours.durationLabel(totals.minutes), 32, Ui.WHITE));
+        metrics.addView(ui.text("Godziny pracy w grafiku", 14, Ui.SECONDARY, true));
+        metrics.addView(ui.heading(ShiftHours.durationLabel(totals.minutes), 42, Ui.INK));
         metrics.addView(ui.text(MainActivity.shiftCount(totals.shifts) + "  ·  " + totals.workDays
-                + (totals.workDays == 1 ? " dzień pracy" : " dni pracy"), 14, Ui.LAVENDER, false));
+                + (totals.workDays == 1 ? " dzień pracy" : " dni pracy"), 14, Ui.SECONDARY, false));
         body.addView(metrics);
         ui.space(body, 8);
         addRow("Noce z dyżurem", totals.dutyNights);
+        if (totals.timedDuties > 0) {
+            addRow(totals.timedDuties == totals.dutyNights ? "Godziny dyżurów" : "Dyżury z wpisanymi godzinami",
+                    ShiftHours.durationLabel(totals.dutyMinutes));
+        }
+        if (period == Period.MONTH) {
+            addWeeklyHours(shifts, days, start, end);
+        }
+        ui.space(body, 12);
+        body.addView(ui.heading("Dni oznaczone w grafiku", 17, Ui.INK));
         addRow("Dni urlopu", totals.days(DayPlan.Status.VACATION));
         addRow("Dni L4", totals.days(DayPlan.Status.SICK));
         addRow("Dni wolne ustawowo", totals.days(DayPlan.Status.HOLIDAY));
@@ -158,17 +170,63 @@ final class ScheduleOverview {
         addRow("Zaplanowane dni urlopu", used);
         if (allowance >= 0) {
             addRow("Roczna pula (dni)", allowance);
-            addRow(used > allowance ? "Dni ponad pulę" : "Pozostałe dni urlopu", Math.abs(allowance - used));
+            body.addView(ui.heading(Math.abs(allowance - used)
+                    + (used > allowance ? " dni ponad pulę" : " dni pozostało"), 23, Ui.FREE));
+            if (allowance > 0) {
+                DayTimeline balance = new DayTimeline(activity, true);
+                balance.add(0, Math.min(1440, (int) (1440L * used / allowance)), Ui.FREE);
+                body.addView(balance, new LinearLayout.LayoutParams(-1, ui.dp(16)));
+            }
         }
         ui.space(body, 6);
         body.addView(ui.button("Ustaw pulę urlopu", false, () -> editAllowance(year, allowance)));
     }
 
+    private void addWeeklyHours(List<Shift> shifts, Map<LocalDate, DayPlan> days,
+            LocalDate start, LocalDate end) {
+        ui.space(body, 12);
+        body.addView(ui.heading("Godziny w tygodniach", 17, Ui.INK));
+        java.util.List<ScheduleTotals> weeks = new java.util.ArrayList<>();
+        long maximum = 1;
+        LocalDate firstWeek = MainActivity.monday(start);
+        for (LocalDate week = firstWeek; week.isBefore(end); week = week.plusWeeks(1)) {
+            LocalDate limit = week.plusWeeks(1);
+            ScheduleTotals slice = ScheduleTotals.forPeriod(shifts, days, week.isBefore(start) ? start : week,
+                    limit.isAfter(end) ? end : limit);
+            maximum = Math.max(maximum, slice.minutes + slice.dutyMinutes);
+            weeks.add(slice);
+        }
+        for (int index = 0; index < weeks.size(); index++) {
+            ScheduleTotals slice = weeks.get(index);
+            LinearLayout row = ui.row();
+            row.setMinimumHeight(ui.dp(34));
+            row.addView(ui.text("Tydz. " + MainActivity.weekNumber(firstWeek.plusWeeks(index)),
+                    12, Ui.SECONDARY, true));
+            ui.gap(row, 8);
+            DayTimeline chart = new DayTimeline(activity, false);
+            int work = (int) (1440 * slice.minutes / maximum);
+            chart.add(0, work, Ui.ACCENT);
+            chart.add(work, (int) (1440 * (slice.minutes + slice.dutyMinutes) / maximum), Ui.DUTY);
+            row.addView(chart, new LinearLayout.LayoutParams(0, ui.dp(14), 1));
+            ui.gap(row, 8);
+            String value = ShiftHours.durationLabel(slice.minutes);
+            if (slice.timedDuties > 0) {
+                value += " + " + ShiftHours.durationLabel(slice.dutyMinutes) + " dyż.";
+            }
+            row.addView(ui.text(value, 12, Ui.INK, true));
+            body.addView(row);
+        }
+    }
+
     private void addRow(String label, int value) {
+        addRow(label, Integer.toString(value));
+    }
+
+    private void addRow(String label, String value) {
         LinearLayout row = ui.row();
         row.setMinimumHeight(ui.dp(37));
         row.addView(ui.text(label, 14, Ui.INK, false), ui.weight());
-        row.addView(ui.text(String.valueOf(value), 15, Ui.ACCENT, true));
+        row.addView(ui.text(value, 15, Ui.ACCENT, true));
         body.addView(row);
         ui.divider(body, 0);
     }

@@ -47,8 +47,12 @@ final class ShiftHours {
     }
 
     Shift toShift(LocalDate date, ZoneId zone, int lead, Shift existing) {
+        return toShift(date, zone, lead, existing, existing == null ? "" : existing.note);
+    }
+
+    Shift toShift(LocalDate date, ZoneId zone, int lead, Shift existing, String note) {
         return new Shift(existing == null ? UUID.randomUUID().toString() : existing.id,
-                date, start, end(), zone, lead, nextDay());
+                date, start, end(), zone, lead, nextDay(), note);
     }
 
     static final class Controls {
@@ -66,13 +70,12 @@ final class ShiftHours {
             this.value = initial;
             this.onChange = onChange;
 
-            startButton = ui.text("", 17, Ui.ACCENT, true);
-            durationButton = ui.text("", 17, Ui.ACCENT, true);
-            endButton = ui.text("", 17, Ui.ACCENT, true);
+            startButton = ui.text("", 23, Ui.INK, true);
+            durationButton = ui.text("", 16, Ui.INK, true);
+            endButton = ui.text("", 22, Ui.ACCENT, true);
             LinearLayout row = ui.row();
             row.setGravity(Gravity.TOP);
             row.setPadding(ui.dp(4), ui.dp(5), ui.dp(4), ui.dp(5));
-            row.setBackground(ui.shape(Ui.BACKGROUND, 20, 0));
             addField(row, "Początek", startButton, () -> timePicker(true));
             ui.gap(row, 3);
             addField(row, "Czas pracy", durationButton, this::durationPicker);
@@ -99,7 +102,7 @@ final class ShiftHours {
             row.addView(field, ui.weight());
         }
 
-        private void update(ShiftHours hours) {
+        void update(ShiftHours hours) {
             value = hours;
             render();
             ui.enter(endButton, 0, 4);

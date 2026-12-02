@@ -1,12 +1,7 @@
 package pl.grafikpracy;
 
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.graphics.drawable.Drawable;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -14,259 +9,233 @@ import android.widget.TextView;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
 
 final class MonthCalendar {
     private static final Locale PL = Locale.forLanguageTag("pl-PL");
-    private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("LLLL yyyy", PL);
+    private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("LLLL", PL);
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("EEEE, d MMMM", PL);
-    private static final int WORK = Ui.ACCENT;
-    private static final int ABSENCE = Ui.LEAVE;
-    private static final int DUTY = Ui.DUTY;
-
+    private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("HH");
     private final MainActivity activity;
     private final Ui ui;
-    private final Consumer<LocalDate> select;
+    private final Consumer<LocalDate> openWeek;
     private YearMonth month;
+    private LocalDate selected;
     private TextView title;
+    private TextView year;
     private LinearLayout grid;
-    private TextView summary;
+    private LinearLayout detail;
+    private LinearLayout summary;
 
-    MonthCalendar(MainActivity activity, Ui ui, LocalDate initial, Consumer<LocalDate> select) {
+    MonthCalendar(MainActivity activity, Ui ui, LocalDate initial, Consumer<LocalDate> openWeek) {
         this.activity = activity;
         this.ui = ui;
-        this.month = YearMonth.from(initial);
-        this.select = select;
+        month = YearMonth.from(initial);
+        selected = initial;
+        this.openWeek = openWeek;
     }
 
     void show() {
         LinearLayout body = ui.column();
-        body.setPadding(ui.dp(16), ui.dp(5), ui.dp(16), ui.dp(16));
-        LinearLayout controls = ui.row();
-        TextView back = ui.button("‹  Tydzień", false, activity::closeMonthPage);
-        back.setContentDescription("Wróć do tygodnia");
-        controls.addView(back);
-        controls.addView(new View(activity), ui.weight());
-        controls.addView(ui.button("Udostępnij", true, () -> {
-            activity.closeMonthPage();
-            activity.shareSchedule(month.atDay(1), true);
+        body.setPadding(ui.dp(14), ui.dp(3), ui.dp(14), ui.dp(14));
+        LinearLayout nav = ui.row();
+        nav.addView(ui.button("‹ Tydzień", false, activity::closeMonthPage));
+        nav.addView(new View(activity), ui.weight());
+        nav.addView(ui.arrow("Poprzedni miesiąc", true, false, () -> move(-1)), size(44, 48));
+        nav.addView(ui.button("Dziś", true, () -> {
+            selected = LocalDate.now();
+            month = YearMonth.from(selected);
+            refresh();
         }));
-        body.addView(controls);
-        ui.space(body, 10);
-        LinearLayout calendar = ui.column();
-        calendar.setBackground(ui.shape(Ui.WHITE, 26, 0));
-        calendar.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
-        LinearLayout navigation = ui.row();
-        View previous = ui.arrow("Poprzedni miesiąc", true, false, () -> move(-1));
-        navigation.addView(previous, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
-        title = ui.heading("", 23, Ui.INK);
-        title.setGravity(Gravity.CENTER);
-        navigation.addView(title, ui.weight());
-        View next = ui.arrow("Następny miesiąc", false, false, () -> move(1));
-        navigation.addView(next, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
-        calendar.addView(navigation);
+        nav.addView(ui.arrow("Następny miesiąc", false, false, () -> move(1)), size(44, 48));
+        body.addView(nav);
+        ui.space(body, 8);
 
-        ui.space(calendar, 12);
-        LinearLayout weekdays = ui.row();
+        year = ui.text("", 13, Ui.SECONDARY, true);
+        body.addView(year);
+        title = ui.heading("", 34, Ui.INK);
+        body.addView(title);
+        ui.space(body, 8);
+        LinearLayout headings = ui.row();
         for (String label : new String[]{"Tydz.", "Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"}) {
-            TextView cell = ui.text(label, 12, Ui.SECONDARY, true);
+            TextView cell = ui.text(label, 11, Ui.SECONDARY, true);
             cell.setGravity(Gravity.CENTER);
-            weekdays.addView(cell, ui.weight());
+            headings.addView(cell, ui.weight());
         }
-        calendar.addView(weekdays);
-        ui.space(calendar, 7);
-        ui.divider(calendar, 8);
+        body.addView(headings);
+        ui.space(body, 5);
+        ui.divider(body, 0);
         grid = ui.column();
-        calendar.addView(grid);
-        body.addView(calendar);
+        body.addView(grid);
+        ui.space(body, 9);
+        body.addView(ui.text("Praca · Zmiana nocna · D – dyżur · Wolne", 12, Ui.SECONDARY, false));
+        ui.space(body, 16);
+        detail = ui.column();
+        body.addView(detail);
+        ui.space(body, 14);
+        ui.divider(body, 0);
         ui.space(body, 12);
-        LinearLayout overview = ui.column();
-        overview.setBackground(ui.shape(Ui.TINT, 22, 0));
-        overview.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
-        summary = ui.text("", 15, Ui.INK, true);
-        overview.addView(summary);
-
-        ui.space(overview, 8);
-        LinearLayout legend = ui.row();
-        addLegend(legend, "Praca", WORK);
-        addLegend(legend, "Wolne", ABSENCE);
-        addLegend(legend, "Dyżur nocny", DUTY);
-        overview.addView(legend);
-        body.addView(overview);
+        summary = ui.column();
+        body.addView(summary);
+        ui.space(body, 8);
+        body.addView(ui.button("Udostępnij miesiąc", false, () -> activity.shareSchedule(month.atDay(1), true)));
 
         SwipeScrollView page = new SwipeScrollView(activity, this::move);
+        page.setVerticalScrollBarEnabled(false);
         page.addView(body, new ScrollView.LayoutParams(-1, -2));
-        View.OnLayoutChangeListener fitCalendar =
-                (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
-                        fitRows(page.getHeight() - (body.getHeight() - grid.getHeight()));
-        grid.addOnLayoutChangeListener(fitCalendar);
-        page.addOnLayoutChangeListener(fitCalendar);
         refresh();
         activity.showMonthPage(page);
     }
 
-    private void fitRows(int availableHeight) {
-        int rows = (grid.getChildCount() + 1) / 2;
-        if (rows == 0 || availableHeight <= 0) {
-            return;
-        }
-        int height = Math.max(ui.dp(47), (availableHeight - (rows - 1) * ui.dp(1)) / rows);
-        for (int index = 0; index < grid.getChildCount(); index += 2) {
-            View row = grid.getChildAt(index);
-            if (row.getLayoutParams().height != height) {
-                row.setLayoutParams(new LinearLayout.LayoutParams(-1, height));
-            }
-        }
+    private LinearLayout.LayoutParams size(int width, int height) {
+        return new LinearLayout.LayoutParams(ui.dp(width), ui.dp(height));
     }
 
     private void move(int direction) {
         month = month.plusMonths(direction);
+        selected = month.atDay(Math.min(selected.getDayOfMonth(), month.lengthOfMonth()));
         refresh();
-        ui.enter(grid, direction * 12, 0);
+        ui.enter(grid, direction * 10, 0);
     }
 
     private void refresh() {
         LocalDate first = month.atDay(1);
-        LocalDate after = first.plusMonths(1);
         LocalDate today = LocalDate.now();
-        String monthLabel = first.format(MONTH);
-        title.setText(monthLabel.substring(0, 1).toUpperCase(PL) + monthLabel.substring(1));
-        grid.removeAllViews();
+        String label = first.format(MONTH);
+        title.setText(label.substring(0, 1).toUpperCase(PL) + label.substring(1));
+        year.setText(Integer.toString(month.getYear()));
         List<Shift> shifts = Store.shifts(activity);
         Map<LocalDate, DayPlan> plans = Store.days(activity);
-        Set<LocalDate> workDays = new HashSet<>();
-        for (Shift shift : shifts) {
-            if (!shift.deleted && YearMonth.from(shift.date).equals(month)
-                    && !plans.getOrDefault(shift.date, DayPlan.EMPTY).isAbsent()) {
-                workDays.add(shift.date);
-            }
-        }
-
-        int offset = first.getDayOfWeek().getValue() - 1;
-        int cellCount = offset + month.lengthOfMonth();
-        for (int rowStart = 0; rowStart < cellCount; rowStart += 7) {
-            if (rowStart > 0) {
-                ui.divider(grid, 7);
-            }
+        grid.removeAllViews();
+        LocalDate start = MainActivity.monday(first);
+        int weekCount = (first.getDayOfWeek().getValue() + month.lengthOfMonth() + 5) / 7;
+        int free = 0;
+        for (int week = 0; week < weekCount; week++) {
+            LocalDate monday = start.plusWeeks(week);
             LinearLayout row = ui.row();
-            int weekNumber = MainActivity.weekNumber(first.minusDays(offset).plusDays(rowStart));
-            TextView number = ui.text(String.valueOf(weekNumber), 12, Ui.ACCENT, true);
-            number.setContentDescription("Tydzień " + weekNumber);
+            if (monday.equals(MainActivity.monday(selected))) {
+                row.setBackground(ui.shape(0xFFEEEDE7, 9, 0));
+            }
+            TextView number = ui.text(String.valueOf(MainActivity.weekNumber(monday)), 11, Ui.SECONDARY, true);
+            number.setContentDescription("Tydzień " + number.getText());
             number.setGravity(Gravity.CENTER);
             row.addView(number, ui.weight());
-            for (int column = 0; column < 7; column++) {
-                int day = rowStart + column - offset + 1;
-                View cell = day < 1 || day > month.lengthOfMonth() ? new View(activity)
-                        : dayCell(month.atDay(day), today, workDays, plans);
-                row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1));
+            for (int offset = 0; offset < 7; offset++) {
+                LocalDate date = monday.plusDays(offset);
+                if (YearMonth.from(date).equals(month)) {
+                    DayAgenda agenda = new DayAgenda(date, shifts, plans);
+                    if (agenda.freeAllDay()) {
+                        free++;
+                    }
+                    row.addView(dayCell(date, today, agenda), new LinearLayout.LayoutParams(0, -2, 1));
+                } else {
+                    TextView outside = ui.text(Integer.toString(date.getDayOfMonth()), 12, Ui.SECONDARY, false);
+                    outside.setGravity(Gravity.CENTER);
+                    outside.setAlpha(0.55f);
+                    outside.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    row.addView(outside, ui.weight());
+                }
             }
-            grid.addView(row, new LinearLayout.LayoutParams(-1, ui.dp(47)));
+            grid.addView(row);
+            ui.divider(grid, 0);
         }
-        ScheduleTotals totals = ScheduleTotals.forPeriod(shifts, plans, first, after);
-        summary.setText(ShiftHours.durationLabel(totals.minutes) + " pracy  ·  "
-                + (totals.dutyNights == 1 ? "1 noc z dyżurem" : totals.dutyNights + " nocy z dyżurem"));
+        showDay(new DayAgenda(selected, shifts, plans), today);
+        ScheduleTotals totals = ScheduleTotals.forPeriod(shifts, plans, first, first.plusMonths(1));
+        summary.removeAllViews();
+        summary.addView(ui.heading("Miesiąc w liczbach", 19, Ui.INK));
+        ui.space(summary, 4);
+        summary.addView(ui.text(ShiftHours.durationLabel(totals.minutes) + " pracy", 25, Ui.INK, true));
+        summary.addView(ui.text(MainActivity.shiftCount(totals.shifts) + " · " + totals.dutyNights
+                + " dyż. · " + free + " całe dni wolne", 13, Ui.SECONDARY, false));
+        summary.addView(ui.button("Godziny i urlop", false,
+                () -> new ScheduleOverview(activity, ui, selected).showMonth()));
     }
 
-    private View dayCell(LocalDate date, LocalDate today, Set<LocalDate> workDays,
-            Map<LocalDate, DayPlan> plans) {
-        DayPlan plan = plans.getOrDefault(date, DayPlan.EMPTY);
-        boolean work = workDays.contains(date);
-        boolean isToday = date.equals(today);
-        FrameLayout cell = new FrameLayout(activity);
-        TextView number = ui.text(String.valueOf(date.getDayOfMonth()), 15, isToday ? Ui.ACCENT : Ui.INK, isToday);
+    private View dayCell(LocalDate date, LocalDate today, DayAgenda agenda) {
+        LinearLayout cell = ui.column();
+        cell.setGravity(Gravity.CENTER);
+        cell.setMinimumHeight(ui.dp(52));
+        cell.setPadding(ui.dp(1), ui.dp(4), ui.dp(1), ui.dp(4));
+        TextView number = ui.text(String.valueOf(date.getDayOfMonth()), 14,
+                date.equals(today) ? Ui.WHITE : Ui.INK, true);
         number.setGravity(Gravity.CENTER);
-        number.setMinWidth(ui.dp(30));
-        number.setPadding(ui.dp(2), ui.dp(3), ui.dp(2), ui.dp(3));
-        number.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        if (isToday) {
-            number.setBackground(ui.shape(Ui.TINT, 16, 0));
+        if (date.equals(today)) {
+            number.setBackground(ui.shape(Ui.INK, 16, 0));
         }
-        int[] colors = new int[3];
-        int count = 0;
-        if (work) {
-            colors[count++] = WORK;
+        cell.addView(number, size(26, 24));
+        String badge = "Wolne";
+        int fill = Ui.FREE_TINT;
+        int ink = Ui.FREE;
+        if (!agenda.plan.isAbsent() && !agenda.shifts.isEmpty()) {
+            Shift first = agenda.shifts.get(0);
+            badge = first.start.format(HOUR) + (agenda.shifts.size() > 1 ? "+" : "");
+            fill = first.endNextDay ? Ui.NIGHT : Ui.ACCENT;
+            ink = Ui.WHITE;
+        } else if (agenda.plan.nightDuty) {
+            badge = agenda.plan.dutyHours == null ? "D" : "D " + agenda.plan.dutyHours.start.format(HOUR);
+            fill = Ui.DUTY_TINT;
+            ink = Ui.DUTY;
+        } else if (!agenda.freeAllDay()) {
+            badge = "→" + agenda.previousEnd().format(HOUR);
+            fill = Ui.TINT;
+            ink = Ui.NIGHT;
         }
-        if (plan.isAbsent()) {
-            colors[count++] = ABSENCE;
+        TextView indicator = ui.text(badge, 10, ink, true);
+        indicator.setGravity(Gravity.CENTER);
+        indicator.setPadding(ui.dp(2), 0, ui.dp(2), 0);
+        indicator.setBackground(ui.shape(fill, 6, 0));
+        cell.addView(indicator, new LinearLayout.LayoutParams(-1, -2));
+        String details = agenda.plan.isAbsent() ? agenda.plan.status.label : "";
+        for (Shift shift : agenda.shifts) {
+            details += ", " + DayAgenda.range(shift);
         }
-        if (plan.nightDuty) {
-            colors[count++] = DUTY;
+        if (agenda.plan.nightDuty) {
+            details += ", dyżur nocny";
+        } else if (agenda.free()) {
+            details += agenda.freeAllDay() ? ", wolne" : ", wolne od " + agenda.previousEnd().format(ShiftHours.TIME);
         }
-        if (count > 0) {
-            Drawable indicators = new Dots(colors, count);
-            indicators.setBounds(0, 0, ui.dp(count * 6), ui.dp(6));
-            number.setCompoundDrawables(null, null, null, indicators);
-            number.setCompoundDrawablePadding(ui.dp(2));
-        } else {
-            number.setPadding(ui.dp(2), ui.dp(3), ui.dp(2), ui.dp(11));
-        }
-        cell.addView(number, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        cell.setContentDescription(date.format(DATE) + (work ? ", praca" : "")
-                + (plan.isAbsent() ? ", " + plan.status.label : "") + (plan.nightDuty ? ", dyżur nocny" : ""));
-        ui.action(cell, 0, 22, 0, () -> {
-            activity.closeMonthPage();
-            activity.getWindow().getDecorView().postOnAnimation(() -> select.accept(date));
+        cell.setContentDescription(date.format(DATE) + details);
+        ui.action(cell, date.equals(selected) ? 0xFFE0E4F0 : 0, 8, 0, () -> {
+            selected = date;
+            refresh();
         });
+        cell.setSelected(date.equals(selected));
         return cell;
     }
 
-    private static final class Dots extends Drawable {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final int[] colors;
-        private final int count;
-        private int alpha = 255;
-
-        Dots(int[] colors, int count) {
-            this.colors = colors;
-            this.count = count;
+    private void showDay(DayAgenda agenda, LocalDate today) {
+        detail.removeAllViews();
+        detail.addView(ui.text(selected.format(DATE) + (selected.equals(today) ? " · dziś" : ""),
+                13, Ui.SECONDARY, true));
+        ui.space(detail, 4);
+        for (Shift shift : agenda.shifts) {
+            detail.addView(activity.shiftButton(selected, shift, agenda.plan.isAbsent()));
         }
-
-        @Override
-        public void draw(Canvas canvas) {
-            Rect bounds = getBounds();
-            float width = (float) bounds.width() / count;
-            for (int index = 0; index < count; index++) {
-                paint.setColor(colors[index]);
-                paint.setAlpha(alpha);
-                canvas.drawCircle(bounds.left + (index + .5f) * width, bounds.exactCenterY(),
-                        width / 3f, paint);
-            }
+        if (agenda.plan.nightDuty) {
+            detail.addView(ui.text(agenda.plan.dutyHours == null ? "Dyżur nocny"
+                    : "Dyżur nocny · " + agenda.plan.dutyHours.range(), 17, Ui.DUTY, true));
         }
-
-        @Override
-        public void setAlpha(int alpha) {
-            this.alpha = alpha;
-            invalidateSelf();
+        if (agenda.plan.isAbsent() || agenda.free()) {
+            detail.addView(ui.text(agenda.plan.isAbsent() ? agenda.plan.status.label
+                    : agenda.freeAllDay() ? "Cały dzień wolny" : "Dzień wolny od "
+                        + agenda.previousEnd().format(ShiftHours.TIME), 21, Ui.FREE, true));
         }
-
-        @Override
-        public void setColorFilter(android.graphics.ColorFilter filter) {
-            paint.setColorFilter(filter);
-            invalidateSelf();
-        }
-
-        @Override
-        public int getOpacity() {
-            return android.graphics.PixelFormat.TRANSLUCENT;
-        }
-    }
-
-    private void addDot(LinearLayout row, int color) {
-        View dot = new View(activity);
-        dot.setBackground(ui.shape(color, 3, 0));
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(ui.dp(4), ui.dp(4));
-        size.setMargins(ui.dp(1), 0, ui.dp(1), 0);
-        row.addView(dot, size);
-    }
-
-    private void addLegend(LinearLayout legend, String label, int color) {
-        addDot(legend, color);
-        ui.gap(legend, 3);
-        legend.addView(ui.text(label, 11, Ui.SECONDARY, false), ui.weight());
+        DayTimeline timeline = new DayTimeline(activity, agenda.free());
+        agenda.drawOn(timeline);
+        detail.addView(timeline, new LinearLayout.LayoutParams(-1, ui.dp(17)));
+        LinearLayout actions = ui.row();
+        actions.addView(ui.button("Opcje dnia", true, () -> {
+            activity.closeMonthPage();
+            activity.dayActions(selected);
+        }), ui.weight());
+        ui.gap(actions, 8);
+        actions.addView(ui.button("Otwórz tydzień", false, () -> {
+            activity.closeMonthPage();
+            openWeek.accept(selected);
+        }), ui.weight());
+        detail.addView(actions);
     }
 }

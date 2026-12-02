@@ -26,8 +26,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.time.DayOfWeek;
-import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.time.temporal.WeekFields;
@@ -35,7 +35,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Collections;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -43,7 +42,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
-import java.util.function.UnaryOperator;
+import java.util.function.BiFunction;
 
 public final class MainActivity extends Activity {
     private static final Locale PL = Locale.forLanguageTag("pl-PL");
@@ -183,7 +182,7 @@ public final class MainActivity extends Activity {
         menu.setImageResource(R.drawable.drawer_menu);
         menu.setContentDescription("Otwórz menu");
         menu.setPadding(ui.dp(11), ui.dp(11), ui.dp(11), ui.dp(11));
-        ui.action(menu, Ui.WHITE, 24, 0, this::showWeekMenu);
+        ui.action(menu, 0, 24, 0, this::showWeekMenu);
         header.addView(menu, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         ui.gap(header, 10);
         TextView title = ui.heading("Grafik pracy", 25, Ui.INK);
@@ -224,21 +223,28 @@ public final class MainActivity extends Activity {
             Map<LocalDate, DayPlan> plans) {
         WeekPage scroll = new WeekPage();
         List<Shift> visible = shifts.stream().filter(shift -> !shift.deleted
-                && !shift.date.isBefore(start) && shift.date.isBefore(start.plusWeeks(1)))
+                && !shift.date.isBefore(start.minusDays(1)) && shift.date.isBefore(start.plusWeeks(1)))
                 .collect(java.util.stream.Collectors.toList());
         LinearLayout page = ui.column();
         page.setPadding(ui.dp(16), ui.dp(2), ui.dp(16), ui.dp(8));
         scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
         page.addView(weekCard(start, visible, plans));
-        ui.space(page, 10);
-        scroll.days.setBackground(ui.shape(Ui.WHITE, 24, 0));
-        scroll.days.setClipToOutline(true);
+        LinearLayout scale = ui.row();
+        scale.addView(new View(this), new LinearLayout.LayoutParams(ui.dp(56), 1));
+        String[] times = {"0", "6", "12", "18", "24"};
+        for (int index = 0; index < times.length; index++) {
+            TextView hour = ui.text(times[index], 11, Ui.SECONDARY, false);
+            hour.setGravity(index == 0 ? Gravity.START : index == 4 ? Gravity.END : Gravity.CENTER);
+            scale.addView(hour, new LinearLayout.LayoutParams(0, -2, index == 0 || index == 4 ? 1 : 2));
+        }
+        page.addView(scale);
+        ui.space(page, 4);
         for (int day = 0; day < 7; day++) {
             LocalDate date = start.plusDays(day);
             if (day > 0) {
-                ui.divider(scroll.days, 15);
+                ui.divider(scroll.days, 0);
             }
-            scroll.days.addView(dayCard(date, today, visible, plans.getOrDefault(date, DayPlan.EMPTY)),
+            scroll.days.addView(dayCard(date, today, new DayAgenda(date, visible, plans)),
                     new LinearLayout.LayoutParams(-1, -2, 1));
         }
         page.addView(scroll.days, new LinearLayout.LayoutParams(-1, -2, 1));
@@ -249,7 +255,14 @@ public final class MainActivity extends Activity {
         if (sideMenu != null) {
             return;
         }
-        SideMenu menu = new SideMenu(this, ui, () -> {
+        Map<LocalDate, DayPlan> plans = Store.days(this);
+        String upcoming = Store.shifts(this).stream().filter(shift -> !shift.deleted
+                        && shift.startsAt().toInstant().isAfter(java.time.Instant.now())
+                        && !plans.getOrDefault(shift.date, DayPlan.EMPTY).isAbsent())
+                .min(java.util.Comparator.comparing(Shift::startsAt))
+                .map(shift -> shift.date.format(DAY_NUMBER) + " · " + shift.start.format(TIME))
+                .orElse("");
+        SideMenu menu = new SideMenu(this, ui, weekLabel(week), upcoming, () -> {
             sideMenu = null;
             root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
             if (removeMenuBackCallback != null) {
@@ -258,7 +271,7 @@ public final class MainActivity extends Activity {
             }
         });
         menu.add(R.drawable.drawer_month, "Widok miesiąca",
-                () -> new MonthCalendar(this, ui, overviewDate(), this::openDay).show());
+                () -> showMonth(overviewDate()));
         menu.add(R.drawable.drawer_hours, "Godziny i urlop",
                 () -> new ScheduleOverview(this, ui, overviewDate()).show());
         menu.divider();
@@ -271,6 +284,7 @@ public final class MainActivity extends Activity {
         if (!Alarms.allowed(this)) {
             menu.add(R.drawable.drawer_alarm, "Włącz dokładne budziki", this::exactPermission);
         }
+        menu.add(R.drawable.ic_notification, "Powiadomienia", this::notificationCategories);
         menu.add(R.drawable.drawer_settings, "Ustawienia", this::settings);
         sideMenu = menu;
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -284,7 +298,7 @@ public final class MainActivity extends Activity {
         TextView icon = ui.text(symbol, 23, primary ? Ui.WHITE : Ui.ACCENT, true);
         icon.setGravity(Gravity.CENTER);
         icon.setContentDescription(description);
-        ui.action(icon, primary ? Ui.ACCENT : Ui.TINT, 24, 0, action);
+        ui.action(icon, primary ? Ui.INK : Ui.TINT, 24, 0, action);
         return icon;
     }
 
@@ -305,45 +319,42 @@ public final class MainActivity extends Activity {
 
     private LinearLayout weekCard(LocalDate start, List<Shift> shifts, Map<LocalDate, DayPlan> plans) {
         LinearLayout card = ui.column();
-        card.setBackground(ui.weekBackground());
-        card.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(11));
+        ui.space(card, 2);
         LinearLayout navigation = ui.row();
-
-        View previous = ui.arrow("Poprzedni tydzień", true, true, () -> changeWeek(start.minusWeeks(1)));
-        navigation.addView(previous, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         LinearLayout labels = ui.column();
-        labels.setPadding(ui.dp(4), 0, ui.dp(4), 0);
-        TextView weekNumber = ui.text(weekLabel(start), 12, Ui.LAVENDER, true);
-        weekNumber.setGravity(Gravity.CENTER);
-        labels.addView(weekNumber);
-        TextView dates = ui.heading(weekRange(start), 23, Ui.WHITE);
-        dates.setGravity(Gravity.CENTER);
-        labels.addView(dates);
+        labels.addView(ui.text(weekRange(start) + " · " + start.get(WeekFields.ISO.weekBasedYear()),
+                13, Ui.SECONDARY, true));
+        labels.addView(ui.heading("Tydzień " + weekNumber(start), 32, Ui.INK));
         navigation.addView(labels, ui.weight());
-        View next = ui.arrow("Następny tydzień", false, true, () -> changeWeek(start.plusWeeks(1)));
-        navigation.addView(next, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        View previous = ui.arrow("Poprzedni tydzień", true, false, () -> changeWeek(start.minusWeeks(1)));
+        navigation.addView(previous, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(48)));
+        View next = ui.arrow("Następny tydzień", false, false, () -> changeWeek(start.plusWeeks(1)));
+        navigation.addView(next, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(48)));
         card.addView(navigation);
+        ui.space(card, 5);
 
         ScheduleTotals totals = ScheduleTotals.forPeriod(shifts, plans, start, start.plusWeeks(1));
-        String summary = ShiftHours.durationLabel(totals.minutes) + "  ·  " + shiftCount(totals.shifts);
-        if (totals.dutyNights > 0) {
-            summary += "  ·  Dyżur: " + totals.dutyNights + (totals.dutyNights == 1 ? " noc" : " nocy");
+        int free = 0;
+        for (int day = 0; day < 7; day++) {
+            if (new DayAgenda(start.plusDays(day), shifts, plans).freeAllDay()) {
+                free++;
+            }
         }
-        TextView hours = ui.text(summary, 13, Ui.LAVENDER, true);
-        hours.setGravity(Gravity.CENTER);
-        hours.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), 0);
-        card.addView(hours);
-        Instant now = Instant.now();
-        shifts.stream().filter(shift -> shift.startsAt().toInstant().isAfter(now)
-                        && !plans.getOrDefault(shift.date, DayPlan.EMPTY).isAbsent())
-                .min(Comparator.comparing(shift -> shift.startsAt().toInstant()))
-                .ifPresent(shift -> {
-                    TextView upcoming = ui.text("Następna zmiana  ·  " + shift.date.format(DAY_NUMBER)
-                            + " o " + shift.start.format(TIME), 12, Ui.LAVENDER, false);
-                    upcoming.setGravity(Gravity.CENTER);
-                    card.addView(upcoming);
-                });
+        LinearLayout tools = ui.row();
+        LinearLayout counts = ui.column();
+        counts.addView(ui.text(ShiftHours.durationLabel(totals.minutes) + " pracy", 14, Ui.ACCENT, true));
+        String statuses = totals.dutyNights + " dyż. · " + free + " całe dni wolne";
+        counts.addView(ui.text(statuses, 12, Ui.SECONDARY, false));
+        tools.addView(counts, ui.weight());
+        tools.addView(ui.button("Miesiąc", false, () -> showMonth(
+                monday(LocalDate.now()).equals(start) ? LocalDate.now() : start)));
+        card.addView(tools);
+        ui.space(card, 5);
         return card;
+    }
+
+    private void showMonth(LocalDate date) {
+        new MonthCalendar(this, ui, date, this::openDay).show();
     }
 
     private String weekRange(LocalDate start) {
@@ -370,73 +381,74 @@ public final class MainActivity extends Activity {
         pager.show(newWeek, () -> currentPage().smoothScrollTo(0, 0));
     }
 
-    private LinearLayout dayCard(LocalDate date, LocalDate today, List<Shift> shifts, DayPlan plan) {
+    private LinearLayout dayCard(LocalDate date, LocalDate today, DayAgenda agenda) {
         LinearLayout card = ui.column();
         card.setGravity(Gravity.CENTER_VERTICAL);
         boolean isToday = date.equals(today);
-        ui.action(card, isToday ? Ui.TINT : 0, 0, 0,
-                () -> dayActions(date));
-        String description = "Opcje dnia, " + date.format(FULL_DATE);
-        if (plan.isAbsent()) {
-            description += ", " + plan.status.label;
-        }
-        if (plan.nightDuty) {
-            description += ", dyżur nocny";
-        }
-        card.setContentDescription(description);
-        card.setPadding(ui.dp(13), ui.dp(1), ui.dp(13), ui.dp(1));
+        ui.action(card, isToday ? 0xFFEDEDE8 : 0, 14, 0, () -> dayActions(date));
+        card.setContentDescription("Opcje dnia, " + date.format(FULL_DATE)
+                + (agenda.plan.isAbsent() ? ", " + agenda.plan.status.label : "")
+                + (agenda.plan.nightDuty ? ", dyżur nocny" : ""));
+        card.setPadding(0, ui.dp(7), 0, ui.dp(7));
         LinearLayout row = ui.row();
-        row.setMinimumHeight(ui.dp(48));
-        TextView number = ui.text(String.valueOf(date.getDayOfMonth()), 18,
-                isToday ? Ui.WHITE : Ui.SECONDARY, true);
+        row.setGravity(Gravity.TOP);
+        LinearLayout dateLabel = ui.column();
+        dateLabel.setGravity(Gravity.CENTER_HORIZONTAL);
+        String day = date.format(DAY).substring(0, 3).toUpperCase(PL);
+        dateLabel.addView(ui.text(day, 11, Ui.SECONDARY, true));
+        TextView number = ui.text(String.valueOf(date.getDayOfMonth()), 21,
+                isToday ? Ui.WHITE : Ui.INK, true);
         number.setGravity(Gravity.CENTER);
         if (isToday) {
-            number.setBackground(ui.shape(Ui.ACCENT, 22, 0));
+            number.setBackground(ui.shape(Ui.INK, 24, 0));
         }
-        number.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        row.addView(number, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)));
-        ui.gap(row, 8);
-        String day = date.format(DAY);
-        LinearLayout dateLabel = ui.column();
-        dateLabel.addView(ui.text(day.substring(0, 1).toUpperCase(PL) + day.substring(1), 15, Ui.INK, true));
+        dateLabel.addView(number, new LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)));
         if (isToday) {
-            dateLabel.addView(ui.text("Dzisiaj", 12, Ui.ACCENT, true));
+            dateLabel.addView(ui.text("Dziś", 10, Ui.INK, true));
         }
-        if (plan.isAbsent()) {
-            dateLabel.addView(ui.text(plan.status.label, 12, Ui.LEAVE, true));
-        }
-        if (plan.nightDuty) {
-            dateLabel.addView(ui.text("Dyżur nocny", 12, Ui.DUTY, true));
-        }
-        row.addView(dateLabel, ui.weight());
-
+        dateLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        row.addView(dateLabel, new LinearLayout.LayoutParams(ui.dp(49), -2));
+        ui.gap(row, 7);
         LinearLayout entries = ui.column();
-        for (Shift shift : shifts) {
-            if (!date.equals(shift.date)) {
-                continue;
+        for (Shift shift : agenda.shifts) {
+            entries.addView(shiftButton(date, shift, agenda.plan.isAbsent()));
+        }
+        if (agenda.plan.nightDuty) {
+            entries.addView(ui.text("Dyżur nocny", 12, Ui.DUTY, true));
+            if (agenda.plan.dutyHours != null) {
+                entries.addView(ui.text(agenda.plan.dutyHours.range(), 19, Ui.INK, true));
             }
-            entries.addView(shiftButton(date, shift, plan.isAbsent()));
         }
-        if (entries.getChildCount() == 0 && plan.isEmpty()) {
-            TextView free = ui.text("Wolne", 14, Ui.SECONDARY, false);
-            free.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            row.addView(free);
-        } else if (entries.getChildCount() != 0) {
-            row.addView(entries, new LinearLayout.LayoutParams(-2, -2));
+        if (agenda.plan.isAbsent() || agenda.free()) {
+            String label = agenda.plan.isAbsent() ? agenda.plan.status.label
+                    : agenda.freeAllDay() ? "Cały dzień wolny" : "Dzień wolny";
+            entries.addView(ui.text(label, 18, Ui.FREE, true));
         }
-
+        DayTimeline timeline = new DayTimeline(this, agenda.free());
+        agenda.drawOn(timeline);
+        if (isToday) {
+            timeline.mark(LocalTime.now());
+        }
+        entries.addView(timeline, new LinearLayout.LayoutParams(-1, ui.dp(12)));
+        if (!agenda.previousEnd().equals(LocalTime.MIDNIGHT)) {
+            String text = (agenda.free() ? "Wolne od " : "Z poprzedniego dnia do ")
+                    + agenda.previousEnd().format(TIME);
+            entries.addView(ui.text(text, 12, Ui.SECONDARY, false));
+        }
+        row.addView(entries, ui.weight());
         card.addView(row);
         return card;
     }
 
-    private LinearLayout shiftButton(LocalDate date, Shift shift, boolean paused) {
+    LinearLayout shiftButton(LocalDate date, Shift shift, boolean paused) {
         LinearLayout button = ui.column();
-        button.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         button.setMinimumHeight(ui.dp(48));
-        button.setPadding(ui.dp(5), ui.dp(1), ui.dp(3), ui.dp(1));
-        String hours = shift.start.format(TIME) + " – " + shift.end.format(TIME)
-                + (shift.endNextDay ? " +1" : "");
-        button.addView(ui.text(hours, 16, paused ? Ui.SECONDARY : Ui.ACCENT, true));
+        String hours = DayAgenda.range(shift);
+        button.addView(ui.text(DayAgenda.workLabel(shift), 12, Ui.ACCENT, true));
+        LinearLayout heading = ui.row();
+        heading.addView(ui.text(hours, 21, paused ? Ui.SECONDARY : Ui.INK, true), ui.weight());
+        heading.addView(ui.text(ShiftHours.durationLabel(shift.nominalMinutes()), 12, Ui.SECONDARY, true));
+        button.addView(heading);
         java.time.ZonedDateTime alarmTime = shift.startsAt().minusMinutes(shift.lead);
         String alarm = shift.lead < 0 ? "Bez budzika" : "Budzik " + alarmTime.format(TIME);
         if (shift.lead >= 0 && !alarmTime.toLocalDate().equals(date)) {
@@ -446,8 +458,15 @@ public final class MainActivity extends Activity {
             alarm = "Wstrzymana zmiana";
         }
         button.addView(ui.text(alarm, 12, Ui.SECONDARY, false));
-        button.setContentDescription("Edytuj zmianę, " + date.format(FULL_DATE) + ", " + hours + ", " + alarm);
-        ui.action(button, 0, 9, 0, () -> edit(date, shift));
+        if (!shift.note.isEmpty()) {
+            TextView note = ui.text(shift.note, 12, Ui.SECONDARY, false);
+            note.setMaxLines(2);
+            note.setEllipsize(TextUtils.TruncateAt.END);
+            button.addView(note);
+        }
+        button.setContentDescription("Edytuj zmianę, " + date.format(FULL_DATE) + ", " + hours + ", " + alarm
+                + (shift.note.isEmpty() ? "" : ", " + shift.note));
+        ui.action(button, 0, 12, 0, () -> edit(date, shift));
         return button;
     }
 
@@ -501,7 +520,7 @@ public final class MainActivity extends Activity {
         return monday(today).equals(week) ? today : week;
     }
 
-    private void openDay(LocalDate date) {
+    void openDay(LocalDate date) {
         pager.show(monday(date), () -> {
             WeekPage current = currentPage();
             View row = current.days.getChildAt((date.getDayOfWeek().getValue() - 1) * 2);
@@ -538,20 +557,38 @@ public final class MainActivity extends Activity {
         startActivity(Intent.createChooser(send, "Udostępnij grafik"));
     }
 
-    private void dayActions(LocalDate date) {
+    void dayActions(LocalDate date) {
         DayPlan plan = Store.days(this).getOrDefault(date, DayPlan.EMPTY);
         ui.sheet().setTitle(date.format(FULL_DATE))
                 .setItems(new String[]{"Dodaj zmianę", "Oznacz dzień",
-                        plan.nightDuty ? "Usuń dyżur nocny" : "Dodaj dyżur nocny"}, (dialog, which) -> {
+                        plan.nightDuty ? "Usuń dyżur nocny" : "Dodaj oznaczenie dyżuru",
+                        "Ustaw godziny dyżuru"}, (dialog, which) -> {
                     if (which == 0) {
                         edit(date, null);
                     } else if (which == 1) {
                         chooseStatus(status -> applyStatus(Collections.singleton(date), status));
+                    } else if (which == 3) {
+                        editDutyHours(date, plan);
                     } else {
                         updateDays(Collections.singleton(date),
-                                previous -> new DayPlan(previous.status, !plan.nightDuty));
+                                (day, previous) -> previous.withDuty(!plan.nightDuty));
                     }
                 }).show();
+    }
+
+    private void editDutyHours(LocalDate date, DayPlan plan) {
+        LinearLayout fields = ui.column();
+        fields.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), ui.dp(14));
+        ShiftHours initial = plan.dutyHours == null ? new ShiftHours(LocalTime.of(20, 0), 720) : plan.dutyHours;
+        ShiftHours.Controls hours = new ShiftHours.Controls(this, ui, fields, initial, () -> {});
+        ui.sheet().setTitle("Godziny dyżuru").setView(dialogScroll(fields))
+                .setNegativeButton("Anuluj", null)
+                .setPositiveButton("Zapisz", (dialog, which) -> saveDuties(Collections.singletonMap(date, hours.value())))
+                .show();
+    }
+
+    void saveDuties(Map<LocalDate, ShiftHours> duties) {
+        updateDays(duties.keySet(), (date, previous) -> previous.withDutyHours(duties.get(date)));
     }
 
     private void weekActions() {
@@ -566,7 +603,7 @@ public final class MainActivity extends Activity {
                     if (which == 2) {
                         chooseStatus(status -> selectDays(selectedWeek, status));
                     } else {
-                        updateDays(dates, previous -> new DayPlan(previous.status, which == 0));
+                        updateDays(dates, (date, previous) -> previous.withDuty(which == 0));
                     }
                 }).show();
     }
@@ -609,7 +646,7 @@ public final class MainActivity extends Activity {
     }
 
     private void applyStatus(Set<LocalDate> dates, DayPlan.Status status) {
-        Runnable save = () -> updateDays(dates, previous -> new DayPlan(status, previous.nightDuty));
+        Runnable save = () -> updateDays(dates, (date, previous) -> previous.withStatus(status));
         Map<LocalDate, DayPlan> days = Store.days(this);
         boolean hasActiveShifts = status != DayPlan.Status.NORMAL && Store.shifts(this).stream().anyMatch(shift ->
                 !shift.deleted && dates.contains(shift.date)
@@ -624,14 +661,14 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void updateDays(Set<LocalDate> dates, UnaryOperator<DayPlan> editDay) {
+    private void updateDays(Set<LocalDate> dates, BiFunction<LocalDate, DayPlan, DayPlan> editDay) {
         write(() -> {
             Map<LocalDate, DayPlan> days = Store.days(this);
             List<Shift> shifts = Store.shifts(this);
             Set<LocalDate> changedAvailability = new HashSet<>();
             for (LocalDate date : dates) {
                 DayPlan previous = days.getOrDefault(date, DayPlan.EMPTY);
-                DayPlan updated = editDay.apply(previous);
+                DayPlan updated = editDay.apply(date, previous);
                 if (updated.isEmpty()) {
                     days.remove(date);
                 } else {
@@ -661,7 +698,7 @@ public final class MainActivity extends Activity {
         }, () -> render(true));
     }
 
-    private void edit(LocalDate date, Shift original) {
+    void edit(LocalDate date, Shift original) {
         new ShiftEditor(this, ui, date, original).show();
     }
 
@@ -832,7 +869,7 @@ public final class MainActivity extends Activity {
         LinearLayout fields = ui.column();
         fields.setPadding(ui.dp(24), ui.dp(12), ui.dp(24), ui.dp(16));
         fields.setFocusableInTouchMode(true);
-        fields.addView(ui.heading("Budzik", 19, Ui.INK));
+        fields.addView(ui.heading("Budzik", 20, Ui.INK));
         ui.space(fields, 4);
         fields.addView(ui.text("Domyślne wyprzedzenie (w minutach)", 14, Ui.SECONDARY, false));
         ui.space(fields, 6);
@@ -842,7 +879,8 @@ public final class MainActivity extends Activity {
         ui.divider(fields, 0);
         ui.space(fields, 10);
 
-        Switch reminders = ui.toggle("Powiadomienia o zmianach", Reminders.enabled(this));
+        fields.addView(ui.heading("Powiadomienia", 20, Ui.INK));
+        Switch reminders = ui.toggle("Przypomnienia o zmianach", Reminders.enabled(this));
         fields.addView(reminders);
         LinearLayout reminderTime = ui.column();
         reminderTime.addView(ui.text("Ile minut przed zmianą?", 14, Ui.SECONDARY, true));
@@ -863,7 +901,7 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Zapisz", null).create();
         ui.divider(fields, 0);
         ui.space(fields, 14);
-        fields.addView(ui.heading("Kalendarz Google", 19, Ui.INK));
+        fields.addView(ui.heading("Dane i kalendarz", 20, Ui.INK));
         ui.space(fields, 5);
         calendarStatus = ui.text("", 14, Ui.SECONDARY, false);
         fields.addView(calendarStatus);
@@ -1066,11 +1104,25 @@ public final class MainActivity extends Activity {
         content.setPadding(ui.dp(18), ui.dp(8), ui.dp(18), ui.dp(12));
         AlertDialog categories = ui.sheet().setTitle("Kategorie powiadomień")
                 .setView(dialogScroll(content)).setPositiveButton("Zamknij", null).create();
+        LinearLayout example = ui.column();
+        example.setBackground(ui.shape(Ui.TINT, 14, 0));
+        example.setPadding(ui.dp(13), ui.dp(11), ui.dp(13), ui.dp(11));
+        example.addView(ui.text("Podgląd przypomnienia", 12, Ui.SECONDARY, true));
+        example.addView(ui.text("Jutro · 07:00 – 15:00", 17, Ui.INK, true));
+        example.addView(ui.text("Nadchodząca zmiana", 13, Ui.SECONDARY, false));
+        content.addView(example);
+        ui.space(content, 12);
+        content.addView(ui.heading("Kanały Androida", 16, Ui.INK));
+        addNotificationCategory(content, categories, manager, NotificationChannels.ALARM,
+                "Budzik przed pracą", "Pełny ekran i opcja wyłączenia budzika.");
+        ui.divider(content, 10);
         addNotificationCategory(content, categories, manager, NotificationChannels.REMINDER,
                 "Przypomnienia o zmianach", "Godziny zmiany i opcja Za 15 min.");
-        ui.divider(content, 10);
-        addNotificationCategory(content, categories, manager, NotificationChannels.ALARM,
-                "Budzik przed pracą", "Powiadomienie z przyciskiem wyłączenia budzika.");
+        ui.space(content, 8);
+        content.addView(ui.button("Ustawienia systemowe", false, () -> {
+            categories.dismiss();
+            openSystemNotificationSettings(null);
+        }));
         categories.show();
     }
 

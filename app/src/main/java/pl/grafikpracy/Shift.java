@@ -17,6 +17,7 @@ final class Shift {
     final ZoneId zone;
     final int lead;
     final boolean endNextDay;
+    final String note;
     boolean deleted;
     boolean pending;
 
@@ -26,6 +27,11 @@ final class Shift {
 
     Shift(String id, LocalDate date, LocalTime start, LocalTime end, ZoneId zone, int lead,
             boolean endNextDay) {
+        this(id, date, start, end, zone, lead, endNextDay, "");
+    }
+
+    Shift(String id, LocalDate date, LocalTime start, LocalTime end, ZoneId zone, int lead,
+            boolean endNextDay, String note) {
         this.id = id;
         this.date = date;
         this.start = start;
@@ -33,6 +39,7 @@ final class Shift {
         this.zone = zone;
         this.lead = lead;
         this.endNextDay = endNextDay;
+        this.note = note;
     }
 
     ZonedDateTime startsAt() {
@@ -58,7 +65,7 @@ final class Shift {
     }
 
     Shift copyTo(LocalDate newDate, String newId) {
-        return new Shift(newId, newDate, start, end, zone, lead, endNextDay);
+        return new Shift(newId, newDate, start, end, zone, lead, endNextDay, note);
     }
 
     long alarmAt() {
@@ -74,7 +81,7 @@ final class Shift {
         LocalTime end = LocalTime.parse(json.getString("end"));
         Shift shift = new Shift(json.getString("id"), LocalDate.parse(json.getString("date")), start, end,
                 ZoneId.of(json.getString("zone")), json.getInt("lead"),
-                json.optBoolean("endNextDay", end.isBefore(start)));
+                json.optBoolean("endNextDay", end.isBefore(start)), json.optString("note"));
         shift.deleted = json.optBoolean("deleted");
         shift.pending = json.optBoolean("pending");
         return shift;
@@ -84,6 +91,6 @@ final class Shift {
         return new JSONObject().put("id", id).put("date", date.toString())
                 .put("start", start.toString()).put("end", end.toString())
                 .put("zone", zone.getId()).put("lead", lead).put("endNextDay", endNextDay)
-                .put("deleted", deleted).put("pending", pending);
+                .put("note", note).put("deleted", deleted).put("pending", pending);
     }
 }

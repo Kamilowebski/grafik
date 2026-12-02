@@ -28,9 +28,8 @@ public final class AlarmService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        String start = intent.getStringExtra("start");
         ringing = true;
-        startForeground(1, notification(start));
+        startForeground(1, notification(intent));
         notifyRingingChanged();
         if (player == null) {
             play();
@@ -40,11 +39,12 @@ public final class AlarmService extends Service {
         return START_NOT_STICKY;
     }
 
-    private Notification notification(String start) {
+    private Notification notification(Intent alarm) {
         NotificationChannels.register(this);
+        String start = alarm.getStringExtra("start");
 
         PendingIntent open = PendingIntent.getActivity(this, 0,
-                new Intent(this, AlarmActivity.class).putExtra("start", start)
+                new Intent(this, AlarmActivity.class).putExtras(alarm)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 0, new Intent(this, AlarmService.class)

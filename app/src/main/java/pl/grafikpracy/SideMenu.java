@@ -21,7 +21,7 @@ final class SideMenu extends FrameLayout {
     private final LinearLayout items;
     private boolean closing;
 
-    SideMenu(Context context, Ui ui, Runnable onClosed) {
+    SideMenu(Context context, Ui ui, String period, String nextShift, Runnable onClosed) {
         super(context);
         this.ui = ui;
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
@@ -33,7 +33,7 @@ final class SideMenu extends FrameLayout {
         addView(shade, new LayoutParams(-1, -1));
 
         panel = ui.column();
-        panel.setBackground(ui.shape(Ui.WHITE, 28, 0));
+        panel.setBackground(ui.shape(Ui.BACKGROUND, 28, 0));
         panel.setClipToOutline(true);
         panel.setClickable(true);
         panel.setElevation(ui.dp(10));
@@ -43,18 +43,20 @@ final class SideMenu extends FrameLayout {
 
         LinearLayout heading = ui.row();
         heading.setPadding(ui.dp(15), ui.dp(12), ui.dp(8), ui.dp(12));
-        heading.setBackground(ui.weekBackground());
         ImageView logo = new ImageView(context);
         logo.setImageResource(R.drawable.ic_grafik);
         heading.addView(logo, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
         ui.gap(heading, 9);
-        heading.addView(ui.heading("Grafik pracy", 21, Ui.WHITE), ui.weight());
+        LinearLayout identity = ui.column();
+        identity.addView(ui.heading("Grafik pracy", 21, Ui.INK));
+        identity.addView(ui.text(period, 12, Ui.SECONDARY, false));
+        heading.addView(identity, ui.weight());
         ImageView close = new ImageView(context);
         close.setImageResource(R.drawable.drawer_close);
-        close.setImageTintList(ColorStateList.valueOf(Ui.WHITE));
+        close.setImageTintList(ColorStateList.valueOf(Ui.INK));
         close.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
         close.setContentDescription("Zamknij menu");
-        ui.action(close, 0x20FFFFFF, 24, 0, this::dismiss);
+        ui.action(close, 0, 24, 0, this::dismiss);
         heading.addView(close, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         LinearLayout.LayoutParams banner = new LinearLayout.LayoutParams(-1, -2);
         banner.setMargins(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(8));
@@ -65,6 +67,14 @@ final class SideMenu extends FrameLayout {
         itemScroll.setVerticalScrollBarEnabled(false);
         items = ui.column();
         items.setPadding(ui.dp(10), ui.dp(2), ui.dp(10), ui.dp(8));
+        if (!nextShift.isEmpty()) {
+            LinearLayout upcoming = ui.column();
+            upcoming.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(12));
+            upcoming.addView(ui.text("Następna zmiana", 12, Ui.SECONDARY, true));
+            upcoming.addView(ui.heading(nextShift, 19, Ui.ACCENT));
+            items.addView(upcoming);
+            ui.divider(items, 10);
+        }
         itemScroll.addView(items);
         panel.addView(itemScroll, new LinearLayout.LayoutParams(-1, 0, 1));
     }
@@ -76,8 +86,7 @@ final class SideMenu extends FrameLayout {
         ImageView image = new ImageView(getContext());
         image.setImageResource(icon);
         image.setPadding(ui.dp(7), ui.dp(7), ui.dp(7), ui.dp(7));
-        image.setBackground(ui.shape(Ui.TINT, 20, 0));
-        image.setImageTintList(ColorStateList.valueOf(Ui.ACCENT));
+        image.setImageTintList(ColorStateList.valueOf(Ui.INK));
         image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(image, new LinearLayout.LayoutParams(ui.dp(35), ui.dp(35)));
         ui.gap(row, 11);

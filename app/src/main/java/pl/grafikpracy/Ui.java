@@ -2,7 +2,6 @@ package pl.grafikpracy;
 
 import android.animation.ValueAnimator;
 import android.app.AlertDialog;
-import android.app.Dialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -26,17 +25,22 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 final class Ui {
-    static final int BACKGROUND = 0xFFF2F3FA;
-    static final int INK = 0xFF18213B;
-    static final int SECONDARY = 0xFF545C78;
-    static final int ACCENT = 0xFF5039C3;
-    static final int NAVY = 0xFF241858;
-    static final int LAVENDER = 0xFFE3DDFF;
-    static final int TINT = 0xFFEEEAFF;
+    static final int BACKGROUND = 0xFFF7F6F2;
+    static final int INK = 0xFF17191E;
+    static final int SECONDARY = 0xFF535953;
+    static final int ACCENT = 0xFF254BDD;
+    static final int NAVY = 0xFF111529;
+    static final int LAVENDER = 0xFFDCE4FF;
+    static final int TINT = 0xFFEBEFFD;
     static final int WHITE = Color.WHITE;
-    static final int BORDER = 0xFFE6E8F3;
-    static final int LEAVE = 0xFF9E384F;
-    static final int DUTY = 0xFF156C73;
+    static final int BORDER = 0xFFE6E5DF;
+    static final int LEAVE = 0xFF983841;
+    static final int DUTY = 0xFFAA480F;
+
+    static final int NIGHT = 0xFF203792;
+    static final int FREE = 0xFF226747;
+    static final int FREE_TINT = 0xFFE0EEE2;
+    static final int DUTY_TINT = 0xFFFFEEE0;
 
     private final Context context;
 
@@ -96,7 +100,7 @@ final class Ui {
     }
 
     void action(View view, int color, int radius, int stroke, Runnable action) {
-        view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x235039C3),
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2417191E),
                 shape(color, radius, stroke), shape(WHITE, radius, 0)));
         view.setOnClickListener(ignored -> action.run());
         view.setFocusable(true);
@@ -115,22 +119,22 @@ final class Ui {
         button.setGravity(Gravity.CENTER);
         button.setMinimumHeight(dp(48));
         button.setPadding(dp(12), dp(6), dp(12), dp(6));
-        action(button, primary ? ACCENT : TINT, 24, 0, action);
+        action(button, primary ? INK : TINT, 24, 0, action);
         return button;
     }
 
     ImageButton arrow(String label, boolean previous, boolean onDark, Runnable action) {
         ImageButton button = new ImageButton(context);
         button.setImageResource(R.drawable.week_chevron);
-        button.setImageTintList(ColorStateList.valueOf(onDark ? WHITE : ACCENT));
+        button.setImageTintList(ColorStateList.valueOf(onDark ? WHITE : INK));
         button.setScaleType(ImageView.ScaleType.CENTER);
         if (previous) {
             button.setScaleX(-1);
         }
         button.setContentDescription(label);
         RippleDrawable ripple = new RippleDrawable(
-                ColorStateList.valueOf(onDark ? 0x40FFFFFF : 0x235039C3),
-                shape(onDark ? 0x24FFFFFF : TINT, 24, 0), shape(WHITE, 24, 0));
+                ColorStateList.valueOf(onDark ? 0x40FFFFFF : 0x2417191E),
+                shape(onDark ? 0x24FFFFFF : 0, 24, 0), shape(WHITE, 24, 0));
         button.setBackground(new InsetDrawable(ripple, dp(5)));
         button.setPadding(0, 0, 0, 0);
         button.setOnClickListener(view -> action.run());
@@ -164,12 +168,15 @@ final class Ui {
         toggle.setMinHeight(dp(48));
         toggle.setSwitchPadding(dp(12));
         toggle.setChecked(checked);
+        int[][] states = {new int[]{android.R.attr.state_checked}, new int[0]};
+        toggle.setThumbTintList(ColorStateList.valueOf(WHITE));
+        toggle.setTrackTintList(new ColorStateList(states, new int[]{INK, 0xFFB4B7B0}));
         return toggle;
     }
 
     GradientDrawable weekBackground() {
-        GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{NAVY, 0xFF4835A4});
+        GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF192A5E, NAVY});
         drawable.setCornerRadius(dp(30));
         return drawable;
     }
@@ -220,8 +227,8 @@ final class Ui {
                 boolean primary = position == AlertDialog.BUTTON_POSITIVE;
                 button.setAllCaps(false);
                 button.setTextColor(primary ? WHITE : ACCENT);
-                button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x335039C3),
-                        shape(primary ? ACCENT : WHITE, 22, 0), shape(WHITE, 22, 0)));
+                button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3317191E),
+                        shape(primary ? INK : WHITE, 22, 0), shape(WHITE, 22, 0)));
                 button.setPadding(dp(14), dp(4), dp(14), dp(4));
             }
         }

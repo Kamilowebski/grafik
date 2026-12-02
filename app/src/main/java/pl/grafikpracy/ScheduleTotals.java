@@ -13,14 +13,18 @@ final class ScheduleTotals {
     final int shifts;
     final int workDays;
     final int dutyNights;
+    final long dutyMinutes;
+    final int timedDuties;
     private final EnumMap<DayPlan.Status, Integer> daysByStatus;
 
-    private ScheduleTotals(long minutes, int shifts, int workDays, int dutyNights,
+    private ScheduleTotals(long minutes, int shifts, int workDays, int dutyNights, long dutyMinutes, int timedDuties,
             EnumMap<DayPlan.Status, Integer> daysByStatus) {
         this.minutes = minutes;
         this.shifts = shifts;
         this.workDays = workDays;
         this.dutyNights = dutyNights;
+        this.dutyMinutes = dutyMinutes;
+        this.timedDuties = timedDuties;
         this.daysByStatus = daysByStatus;
     }
 
@@ -39,6 +43,8 @@ final class ScheduleTotals {
         }
 
         int dutyNights = 0;
+        long dutyMinutes = 0;
+        int timedDuties = 0;
         EnumMap<DayPlan.Status, Integer> counts = new EnumMap<>(DayPlan.Status.class);
         for (Map.Entry<LocalDate, DayPlan> day : days.entrySet()) {
             if (!inPeriod(day.getKey(), start, endExclusive)) {
@@ -50,9 +56,13 @@ final class ScheduleTotals {
             }
             if (plan.nightDuty) {
                 dutyNights++;
+                if (plan.dutyHours != null) {
+                    dutyMinutes += plan.dutyHours.minutes;
+                    timedDuties++;
+                }
             }
         }
-        return new ScheduleTotals(minutes, shiftCount, workDays.size(), dutyNights, counts);
+        return new ScheduleTotals(minutes, shiftCount, workDays.size(), dutyNights, dutyMinutes, timedDuties, counts);
     }
 
     int days(DayPlan.Status status) {

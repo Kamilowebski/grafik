@@ -8,9 +8,10 @@ public final class AlarmReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         boolean ring = Alarms.RING.equals(intent.getAction());
+        boolean ringAgain = Alarms.RING_AGAIN.equals(intent.getAction());
         boolean reminder = Reminders.ACTION.equals(intent.getAction());
         boolean snooze = Reminders.SNOOZE.equals(intent.getAction());
-        if (!ring && !reminder && !snooze) {
+        if (!ring && !ringAgain && !reminder && !snooze) {
             Alarms.restore(context);
             Reminders.restore(context);
             return;
@@ -28,11 +29,28 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 Reminders.show(context, shift, trigger);
             } else if (snooze) {
                 Reminders.snooze(context, shift, trigger);
-            } else if (shift.lead >= 0 && trigger == shift.alarmAt()) {
+            } else if (validAlarm(shift, intent, trigger, ringAgain)) {
                 context.startForegroundService(new Intent(context, AlarmService.class)
-                        .putExtra("start", shift.start.toString()));
+                        .putExtra("shift", shift.id)
+                        .putExtra("start", shift.start.format(ShiftHours.TIME))
+                        .putExtra("range", DayAgenda.range(shift))
+                        .putExtra("night", shift.endNextDay)
+                        .putExtra("startsAt", shift.startsAt().toInstant().toEpochMilli()));
             }
             return;
         }
+    }
+
+    private boolean validAlarm(Shift shift, Intent intent, long trigger, boolean ringAgain) {
+        if (shift.lead < 0) {
+            return false;
+        }
+        long original = shift.alarmAt();
+        if (!ringAgain) {
+            return trigger == original;
+        }
+        long start = shift.startsAt().toInstant().toEpochMilli();
+        return intent.getLongExtra("original", -1) == original && trigger > original
+                && trigger < start && System.currentTimeMillis() < start;
     }
 }
